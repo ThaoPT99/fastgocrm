@@ -1,3 +1,4 @@
+import { contactPhones, digits } from "../../contact-phone";
 import { and, asc, desc, eq, gte, lte, inArray, isNull, like, ne, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getClient, getDb } from "../../../db";
@@ -563,24 +564,36 @@ export async function POST(request: Request) {
   } else {
     record.partnerId = null;
   }
-  if (id) {
-    if (!version) return json({ error: "Thiếu phiên bản bản ghi." }, 400);
+  return ctx.db.transaction(async (tx) => {
     if (record.kind === "partner") {
-      const linked = await ctx.db.select({ id: records.id }).from(records)
-        .where(and(eq(records.partnerId, id), inArray(records.owner, permitted), ne(records.owner, record.owner))).get();
-      if (linked) return json({ error: "Trung tâm đang có bản ghi liên kết với người phụ trách hiện tại." }, 409);
+      const contacts = await tx.select({ id: records.id, phone: records.phone, partner: records.partner,
+        title: records.title, notes: records.notes }).from(records).where(eq(records.kind, "partner"));
+      const previous = id ? contacts.find((contact) => contact.id === id) : undefined;
+      const existing = new Set(previous ? contactPhones(previous).map(digits) : []);
+      const added = new Set(contactPhones(record).map(digits).filter((number) => number && !existing.has(number)));
+      if (added.size && contacts.some((contact) => contact.id !== id && contactPhones(contact).some((phone) => added.has(digits(phone))))) {
+        return json({ error: "Số điện thoại đã có trong một hồ sơ khách hàng / đối tác. Hãy kiểm tra lại trước khi lưu." }, 409);
+      }
     }
-    const updated = await ctx.db.update(records).set({ ...record, version: version + 1 })
-      .where(and(eq(records.id, id), eq(records.version, version), eq(records.kind, record.kind),
-        inArray(records.owner, permitted), or(ne(records.kind, "activity"), isNull(records.loggedAt)),
-        record.kind === "logwork" ? and(eq(records.owner, record.owner), eq(records.date, record.date)) : undefined))
-      .returning({ id: records.id });
-    if (!updated.length) return json({ error: "Bản ghi đã thay đổi hoặc không còn truy cập được. Tải lại trang." }, 409);
-  } else {
-    const createdId = crypto.randomUUID();
-    await ctx.db.insert(records).values({ id: createdId, ...record,
-      loggedAt: record.kind === "logwork" ? new Date().toISOString() : null });
-    if (record.kind === "partner") return json({ ok: true, createdCenterId: createdId });
-  }
-  return json({ ok: true });
+    if (id) {
+      if (!version) return json({ error: "Thiếu phiên bản bản ghi." }, 400);
+      if (record.kind === "partner") {
+        const linked = await tx.select({ id: records.id }).from(records)
+          .where(and(eq(records.partnerId, id), inArray(records.owner, permitted), ne(records.owner, record.owner))).get();
+        if (linked) return json({ error: "Trung tâm đang có bản ghi liên kết với người phụ trách hiện tại." }, 409);
+      }
+      const updated = await tx.update(records).set({ ...record, version: version + 1 })
+        .where(and(eq(records.id, id), eq(records.version, version), eq(records.kind, record.kind),
+          inArray(records.owner, permitted), or(ne(records.kind, "activity"), isNull(records.loggedAt)),
+          record.kind === "logwork" ? and(eq(records.owner, record.owner), eq(records.date, record.date)) : undefined))
+        .returning({ id: records.id });
+      if (!updated.length) return json({ error: "Bản ghi đã thay đổi hoặc không còn truy cập được. Tải lại trang." }, 409);
+    } else {
+      const createdId = crypto.randomUUID();
+      await tx.insert(records).values({ id: createdId, ...record,
+        loggedAt: record.kind === "logwork" ? new Date().toISOString() : null });
+      if (record.kind === "partner") return json({ ok: true, createdCenterId: createdId });
+    }
+    return json({ ok: true });
+  });
 }

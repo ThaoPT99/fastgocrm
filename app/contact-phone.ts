@@ -1,12 +1,12 @@
-type Contact = { phone?: string | null; partner: string; notes: string };
+type Contact = { phone?: string | null; title?: string; partner: string; notes: string };
 
 export function contactPhones(contact: Contact): string[] {
-  if (contact.phone?.trim()) return [contact.phone.trim()];
-  const text = [contact.partner, contact.notes].join("\n");
-  return Array.from(text.matchAll(/(?<![\d+])(?:\+84|0084|0)(?:[ .()-]*\d){9,10}(?!\d)/g), match => match[0]);
+  const text = [contact.partner, contact.notes, contact.title].join("\n");
+  const legacy = Array.from(text.matchAll(/(?<![\d+])(?:\+84|0084|0)(?:[ .()-]*\d){9,10}(?!\d)/g), match => match[0]);
+  return [...new Set([contact.phone?.trim() || "", ...legacy].filter(Boolean))];
 }
 
-function digits(value: string) {
+export function digits(value: string) {
   return value.replace(/\D/g, "").replace(/^(?:0084|84)(?=\d{9,10}$)/, "0");
 }
 
