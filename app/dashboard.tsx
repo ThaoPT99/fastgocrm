@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { contactPhones, matchesPhone } from "./contact-phone";
 import { categories, needsPartner, nextOwnerOf, nextOwners, partnerActivityKinds, roles, statuses, today, type Kind, type Role, type NextOwner } from "./crm";
 import KpiPolicy from "./kpi-policy";
 import KpiPlanner from "./kpi-planner";
@@ -26,7 +27,7 @@ import { partnerTypes, type PartnerType } from "./partner-types";
 import TeamDirectory, { type Team } from "./team-directory";
 
 type Member = { email: string; name: string; team: string; role: Role };
-type Entry = { id?: string; version?: number; kind: Kind; title: string; owner: string; status: string; date: string; partner: string; province?: string | null; partnerType?: PartnerType | null; partnerId?: string | null; notes: string; nextOwner?: NextOwner | null; nextParty?: string | null; followupDate?: string | null; followupAction?: string | null; loggedAt?: string | null; performedBy?: string | null; intakeChecklist?: IntakeChecklist | null };
+type Entry = { id?: string; version?: number; kind: Kind; title: string; owner: string; status: string; date: string; partner: string; phone?: string | null; province?: string | null; partnerType?: PartnerType | null; partnerId?: string | null; notes: string; nextOwner?: NextOwner | null; nextParty?: string | null; followupDate?: string | null; followupAction?: string | null; loggedAt?: string | null; performedBy?: string | null; intakeChecklist?: IntakeChecklist | null };
 type Data = { members: Member[]; teamDirectory?: Team[]; records: Entry[]; plans: (KpiPlan & { owner: string })[]; support: SupportRequest[]; supportContacts: Member[]; guides: Playbook[]; admin: boolean; ownerAdmin: boolean; salesMode: boolean; role: Role; email: string; demoCleared: boolean; partnersLinked: boolean; followupsReady: boolean; codeEmails: string[]; intakeCenters?: { id: string; title: string; owner: string }[] };
 type View = "overview" | "workday" | "people" | "teams" | "kpi" | "plan" | "guide" | Kind;
 
@@ -330,7 +331,8 @@ export default function Dashboard({ name, initialView }: { name: string; initial
     (view !== "partner" || viewRole !== "head" || !partnerOwnerFilter || entry.owner === partnerOwnerFilter) &&
     (view !== "partner" || !partnerTypeFilter || (entry.partnerType ?? "organization") === partnerTypeFilter) &&
     (view !== "partner" || followupFilter === "all" || followupGroup(entry.followupDate, day) === followupFilter) &&
-    [entry.title, linkedCenterName(entry), entry.province, entry.status, people.get(entry.owner)?.name].join(" ").toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi").trim()));
+    ((entry.kind === "partner" && matchesPhone(entry, query)) ||
+    [entry.title, linkedCenterName(entry), entry.province, entry.status, people.get(entry.owner)?.name].join(" ").toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi").trim())));
   if (view === "partner") filtered.sort((a, b) => (a.followupDate ?? "9999").localeCompare(b.followupDate ?? "9999"));
   const intakeProgress = new Map(view === "intake"
     ? filtered.map((entry) => [entry, checklistProgress(entry.intakeChecklist)] as const) : []);
@@ -625,7 +627,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           </tbody></table></div>
         </section>}
         {data && view === "partner" && selectedCenter && <section className="panel">
-          <div className="sectionHead"><div><div className="eyebrow">KHÁCH HÀNG / ĐỐI TÁC</div><h2 ref={centerHeading} tabIndex={-1}>{selectedCenter.title}</h2><p>{people.get(selectedCenter.owner)?.name} · {selectedCenter.status}</p><p>{partnerTypes[selectedCenter.partnerType ?? "organization"]}</p><p>Tỉnh/thành phố · {selectedCenter.province || "Chưa cập nhật"}</p></div>
+          <div className="sectionHead"><div><div className="eyebrow">KHÁCH HÀNG / ĐỐI TÁC</div><h2 ref={centerHeading} tabIndex={-1}>{selectedCenter.title}</h2><p>{people.get(selectedCenter.owner)?.name} · {selectedCenter.status}</p><p>{partnerTypes[selectedCenter.partnerType ?? "organization"]}</p><p>Đầu mối liên hệ · {selectedCenter.partner || "Chưa cập nhật"}</p><p>Số điện thoại · {contactPhones(selectedCenter).join(", ") || "Chưa cập nhật"}</p><p>Tỉnh/thành phố · {selectedCenter.province || "Chưa cập nhật"}</p></div>
             <div className="rowActions"><button onClick={() => {
               if (centerOrigin) changeView(centerOrigin);
               else { setCenterId(undefined); setUpdatingCenter(false); }
@@ -677,7 +679,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           </details>
         </section>}
         {data && kinds.includes(view as Kind) && (view !== "logwork" || draft) && (view !== "partner" || !selectedCenter || draft) && <section className="panel">
-          {view !== "logwork" && !firstCenterDraft && <div className="sectionHead"><input className="search" type="search" aria-label="Tìm bản ghi" placeholder={view === "partner" ? "Tìm theo tên, tỉnh/thành phố…" : "Tìm theo tên, đối tác, trạng thái…"} value={query} onChange={(e) => setQuery(e.target.value)} />
+          {view !== "logwork" && !firstCenterDraft && <div className="sectionHead"><input className="search" type="search" aria-label="Tìm bản ghi" placeholder={view === "partner" ? "Tìm tên, tỉnh/thành phố, số điện thoại…" : "Tìm theo tên, đối tác, trạng thái…"} value={query} onChange={(e) => setQuery(e.target.value)} />
             {view === "intake" && <button disabled={exportingIntake || !intakeRows.length} onClick={exportIntake}>
               {exportingIntake ? "Đang xuất Excel…" : "Xuất Excel"}
             </button>}
@@ -713,6 +715,9 @@ export default function Dashboard({ name, initialView }: { name: string; initial
               {Object.entries(partnerTypes).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
             </select></label>}
             <label>{draft.kind === "logwork" ? draft.id && !draft.loggedAt ? "Việc tiếp theo" : "Hoạt động đã làm" : draft.kind === "partner" ? draft.partnerType === "student" ? "Tên học sinh" : draft.partnerType === "collaborator" ? "Tên cộng tác viên" : draft.partnerType === "teacher" ? "Tên giáo viên" : "Tên đơn vị" : draft.kind === "intake" ? "Tên học sinh / mã hồ sơ" : "Tiêu đề"}<input ref={titleField} required maxLength={180} value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
+            {draft.kind === "partner" && <label>Số điện thoại<input type="tel" maxLength={40} value={draft.phone ?? ""} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} />
+              {!draft.phone && contactPhones(draft).length > 0 && <small>Số tìm thấy trong dữ liệu cũ: {contactPhones(draft).join(", ")}</small>}
+            </label>}
             {draft.kind === "partner" && <label>Tỉnh/thành phố<input maxLength={100} value={draft.province ?? ""}
               onChange={(event) => setDraft({ ...draft, province: event.target.value })} /></label>}
             {!firstCenterDraft && <>

@@ -32,6 +32,7 @@ export const records = sqliteTable("records", {
   status: text().notNull(),
   date: text().notNull(),
   partner: text().notNull(),
+  phone: text(),
   province: text(),
   partnerType: text("partner_type", { enum: ["student", "collaborator", "organization", "teacher"] }),
   partnerId: text("partner_id").references((): AnySQLiteColumn => records.id, { onDelete: "restrict" }),

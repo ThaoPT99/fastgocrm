@@ -38,6 +38,7 @@ const recordInput = z.object({
   status: z.string(),
   date: z.string().date(),
   partner: z.string().trim().max(180),
+  phone: z.string().trim().max(40).nullable().optional(),
   province: z.string().trim().max(100).nullable().optional(),
   partnerType: z.enum(["student", "collaborator", "organization", "teacher"]).nullish(),
   partnerId: z.string().uuid().nullish(),
@@ -543,6 +544,7 @@ export async function POST(request: Request) {
   const input = recordInput.safeParse(data.record);
   if (!input.success) return json({ error: "Kiểm tra thông tin bắt buộc. Nếu cần hỗ trợ, hãy mô tả vướng mắc." }, 400);
   const { id, version, ...record } = input.data;
+  if (record.kind !== "partner") delete record.phone;
   if (record.kind !== "partner") delete record.province;
   else if (record.province === "") record.province = null;
   if (record.kind !== "partner") delete record.partnerType;
