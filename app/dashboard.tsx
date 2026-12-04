@@ -536,8 +536,8 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           <div className="sectionHead">
             <div><h2>Hoạt động theo ngày</h2><p>Kết quả trao đổi được ghi vào nhật ký của người thực hiện theo đúng ngày đã làm. Mỗi người có thể ghi thêm hoạt động nội bộ.</p></div>
             <div className="logFilters">
-              <label>Ngày <input type="date" required value={logDate} onChange={(event) => {
-                if (event.target.value) { setLogDate(event.target.value); setDraft(undefined); }
+              <label>Ngày <input type="date" required max={day} value={logDate} onChange={(event) => {
+                if (event.target.value && event.target.value <= day) { setLogDate(event.target.value); setDraft(undefined); }
               }} /></label>
               {teams.length > 1 && <label>Nhóm <select value={logTeam} onChange={(event) => { setLogTeam(event.target.value); setDraft(undefined); }}>
                 <option value="">Tất cả nhóm</option>{teams.map((team) => <option key={team}>{team}</option>)}
@@ -547,7 +547,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           <div className="logSummary">
             <span className="pill">Đã có cập nhật {membersWithLog}/{logMembers.length}</span>
             <span className="pill">Chưa có cập nhật {logMembers.length - membersWithLog}</span>
-            <span className="pill danger">Cần hỗ trợ {membersNeedingHelp}</span>
+            <span className="pill danger">Nhân sự cần hỗ trợ {membersNeedingHelp}</span>
           </div>
           {managing && !people.has(data.email) && <div className="sectionHead">
             <p>Thêm tài khoản của bạn vào Nhân sự để ghi nhật ký Trưởng khối.</p>
