@@ -327,12 +327,18 @@ export default function Dashboard({ name, initialView }: { name: string; initial
   }
   const selectedContact = selectedCenter?.id ? latestContact.get(selectedCenter.id) : undefined;
   const lateCenters = centers.filter((center) => followupGroup(center.followupDate, day) === "late");
-  const filtered = rows.filter((entry) => entry.kind === view &&
+  const matchingRows = rows.filter((entry) => entry.kind === view &&
     (view !== "partner" || viewRole !== "head" || !partnerOwnerFilter || entry.owner === partnerOwnerFilter) &&
     (view !== "partner" || !partnerTypeFilter || (entry.partnerType ?? "organization") === partnerTypeFilter) &&
-    (view !== "partner" || followupFilter === "all" || followupGroup(entry.followupDate, day) === followupFilter) &&
     ((entry.kind === "partner" && matchesPhone(entry, query)) ||
     [entry.title, linkedCenterName(entry), entry.province, entry.status, people.get(entry.owner)?.name].join(" ").toLocaleLowerCase("vi").includes(query.toLocaleLowerCase("vi").trim())));
+  const followupCounts = { all: matchingRows.length, late: 0, today: 0, upcoming: 0, none: 0 };
+  if (view === "partner") {
+    for (const entry of matchingRows) followupCounts[followupGroup(entry.followupDate, day)]++;
+  }
+  const filtered = view === "partner" && followupFilter !== "all"
+    ? matchingRows.filter((entry) => followupGroup(entry.followupDate, day) === followupFilter)
+    : matchingRows;
   if (view === "partner") filtered.sort((a, b) => (a.followupDate ?? "9999").localeCompare(b.followupDate ?? "9999"));
   const intakeProgress = new Map(view === "intake"
     ? filtered.map((entry) => [entry, checklistProgress(entry.intakeChecklist)] as const) : []);
@@ -703,7 +709,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           </select></label>}
           {view === "partner" && !firstCenterDraft && <div className="followupFilters" aria-label="Lọc follow-up">
             {(Object.keys(followupFilters) as FollowupFilter[]).map((key) => <button key={key} aria-pressed={key === followupFilter} onClick={() => setFollowupFilter(key)}>
-              {followupFilters[key]} <b>{key === "all" ? centers.length : centers.filter((center) => followupGroup(center.followupDate, day) === key).length}</b>
+              {followupFilters[key]} <b>{followupCounts[key]}</b>
             </button>)}
           </div>}
           {!visible.length && !readOnly && !intakeOnly && <div className="empty"><p>Cần có nhân sự phụ trách trước khi thêm bản ghi.</p>{managing && <button onClick={() => { changeView("people"); setPerson(emptyMember); }}>Thêm nhân sự</button>}</div>}
