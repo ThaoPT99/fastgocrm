@@ -127,6 +127,13 @@
       "when": 1796173200000,
       "tag": "0017_partner_phone",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1796778000000,
+      "tag": "0018_daily_plans",
+      "breakpoints": true
     }
   ]
 }

@@ -15,6 +15,13 @@ export const teamDirectory = sqliteTable("team_directory", {
   active: integer({ mode: "boolean" }).notNull().default(true),
 });
 
+export const dailyPlans = sqliteTable("daily_plans", {
+  owner: text().notNull().references(() => members.email),
+  day: text().notNull(),
+  content: text().notNull(),
+  version: integer().notNull(),
+}, (table) => [primaryKey({ columns: [table.owner, table.day] })]);
+
 export const kpiPlans = sqliteTable("kpi_plans", {
   owner: text().notNull().references(() => members.email),
   quarter: text().notNull(),

@@ -2,7 +2,7 @@ import { contactPhones, digits } from "../../contact-phone";
 import { and, asc, desc, eq, gte, lte, inArray, isNull, like, ne, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getClient, getDb } from "../../../db";
-import { accessCodes, demoInstalls, kpiPlans, members, records, playbooks, supportRequests, teamDirectory } from "../../../db/schema";
+import { dailyPlans, accessCodes, demoInstalls, kpiPlans, members, records, playbooks, supportRequests, teamDirectory } from "../../../db/schema";
 import { accessCodeDigest, allowAccessAttempt, getCrmIdentity, validNewPin } from "../../crm-auth";
 import { checklistItemIds, checklistOptionalIds } from "../../intake-checklist";
 import { followupChannels, isDemoEmail, needsPartner, partnerActivityKinds, statuses, today } from "../../crm";
@@ -53,6 +53,7 @@ const recordInput = z.object({
 }).refine((record) => (statuses[record.kind] as readonly string[]).includes(record.status) &&
   (record.kind !== "logwork" || record.status !== "Cần hỗ trợ" || record.partner.length > 0));
 const command = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("daily-plan"), day: z.string().date(), content: z.string().trim().min(1).max(4000), version: z.number().int().nonnegative() }),
   z.object({ action: z.literal("team-create"), name: z.string().trim().min(1).max(60) }),
   z.object({ action: z.literal("team-rename"), team: z.string().min(1), name: z.string().trim().min(1).max(60) }),
   z.object({ action: z.literal("team-status"), team: z.string().min(1), active: z.boolean() }),
@@ -174,7 +175,9 @@ export async function GET(request: Request) {
     return [{ ...guide, draft: editor ? guide.draft : undefined, approvedBy: undefined }];
   });
   const directory = ctx.admin ? await ctx.db.select().from(teamDirectory).orderBy(asc(teamDirectory.name)) : [];
-  return json({ members: roster, teamDirectory: directory, records: scopedRows, role: ctx.role, admin: ctx.admin, ownerAdmin: ctx.ownerAdmin, salesMode: ctx.salesMode,
+  const planOwners = ctx.role === "intake" ? [ctx.email] : [...visibleEmails];
+  const dayPlans = planOwners.length ? await ctx.db.select().from(dailyPlans).where(inArray(dailyPlans.owner, planOwners)) : [];
+  return json({ dayPlans, members: roster, teamDirectory: directory, records: scopedRows, role: ctx.role, admin: ctx.admin, ownerAdmin: ctx.ownerAdmin, salesMode: ctx.salesMode,
     email: ctx.email, demoCleared, partnersLinked, followupsReady, codeEmails, intakeCenters, plans, support, supportContacts, guides: guideData });
 }
 
@@ -217,6 +220,15 @@ export async function POST(request: Request) {
 
   const ctx = await context(request);
   if (!ctx) return json({ error: "Tài khoản chưa được cấp quyền CRM." }, 403);
+  if (data.action === "daily-plan") {
+    if (!ctx.actor) return json({ error: "Cần có hồ sơ nhân sự để lập kế hoạch." }, 403);
+    if (data.day !== today()) return json({ error: "Bạn chỉ có thể cập nhật kế hoạch hôm nay. Hãy tải lại trang." }, 400);
+    const saved = data.version === 0
+      ? await ctx.db.insert(dailyPlans).values({ owner: ctx.email, day: data.day, content: data.content, version: 1 }).onConflictDoNothing().returning()
+      : await ctx.db.update(dailyPlans).set({ content: data.content, version: data.version + 1 })
+        .where(and(eq(dailyPlans.owner, ctx.email), eq(dailyPlans.day, data.day), eq(dailyPlans.version, data.version))).returning();
+    return saved.length ? json({ ok: true }) : json({ error: "Kế hoạch đã thay đổi. Hãy tải lại trang trước khi sửa." }, 409);
+  }
   if (data.action === "playbook") {
     if (!(ctx.role === "head" || (ctx.role === "lead" && data.team === ctx.actor?.team))) return json({ error: "Bạn chỉ được duyệt hướng dẫn trong phạm vi quản lý." }, 403);
     if (!ctx.roster.some((person) => person.email === ctx.email)) return json({ error: "Thêm hồ sơ nhân sự của bạn trước khi duyệt hướng dẫn." }, 400);

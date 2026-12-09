@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { DailyPlanEditor, type DailyPlan } from "./daily-plan";
 import { contactPhones, matchesPhone } from "./contact-phone";
 import { categories, needsPartner, nextOwnerOf, nextOwners, partnerActivityKinds, roles, statuses, today, type Kind, type Role, type NextOwner } from "./crm";
 import KpiPolicy from "./kpi-policy";
@@ -28,7 +29,7 @@ import TeamDirectory, { type Team } from "./team-directory";
 
 type Member = { email: string; name: string; team: string; role: Role };
 type Entry = { id?: string; version?: number; kind: Kind; title: string; owner: string; status: string; date: string; partner: string; phone?: string | null; province?: string | null; partnerType?: PartnerType | null; partnerId?: string | null; notes: string; nextOwner?: NextOwner | null; nextParty?: string | null; followupDate?: string | null; followupAction?: string | null; loggedAt?: string | null; performedBy?: string | null; intakeChecklist?: IntakeChecklist | null };
-type Data = { members: Member[]; teamDirectory?: Team[]; records: Entry[]; plans: (KpiPlan & { owner: string })[]; support: SupportRequest[]; supportContacts: Member[]; guides: Playbook[]; admin: boolean; ownerAdmin: boolean; salesMode: boolean; role: Role; email: string; demoCleared: boolean; partnersLinked: boolean; followupsReady: boolean; codeEmails: string[]; intakeCenters?: { id: string; title: string; owner: string }[] };
+type Data = { dayPlans?: DailyPlan[]; members: Member[]; teamDirectory?: Team[]; records: Entry[]; plans: (KpiPlan & { owner: string })[]; support: SupportRequest[]; supportContacts: Member[]; guides: Playbook[]; admin: boolean; ownerAdmin: boolean; salesMode: boolean; role: Role; email: string; demoCleared: boolean; partnersLinked: boolean; followupsReady: boolean; codeEmails: string[]; intakeCenters?: { id: string; title: string; owner: string }[] };
 type View = "overview" | "workday" | "people" | "teams" | "kpi" | "plan" | "guide" | Kind;
 
 const icons: Record<View, string> = { workday: "✓", overview: "▦", kpi: "↗", plan: "◫", guide: "?", partner: "◇", task: "✓", activity: "↗", meeting: "◷", intake: "▤", logwork: "▧", people: "◎", teams: "▦" };
@@ -151,7 +152,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
         return true;
       }
       const action = (payload as { action?: string }).action ?? "";
-      if (!["support-create", "support-reply", "playbook"].includes(action)) {
+      if (!["support-create", "support-reply", "playbook", "daily-plan"].includes(action)) {
         setDraft(undefined);
         setPerson(undefined);
         setUpdatingCenter(false);
@@ -319,6 +320,8 @@ export default function Dashboard({ name, initialView }: { name: string; initial
     }
   }
   const day = today();
+  const ownPlan = data?.dayPlans?.find((plan) => plan.owner === data.email && plan.day === day);
+  const plansOnLogDate = new Map(data?.dayPlans?.filter((plan) => plan.day === logDate).map((plan) => [plan.owner, plan.content]));
   const latestContact = new Map<string, Entry>();
   for (const activity of rows) {
     if (activity.kind !== "activity" || !activity.partnerId) continue;
@@ -470,6 +473,8 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           readOnly={readOnly} busy={busy} save={(plan) => void save({ action: "kpi-plan", plan }, "Đã lưu kế hoạch KPI.")}
           open={openCenter} goPartners={() => changeView("partner")} analyze={analyzePlan} />}
         {data && view === "kpi" && viewRole && viewRole !== "intake" && <KpiPolicy role={viewRole} />}
+        {data && !readOnly && (intakeOnly || people.has(data.email)) && (view === "workday" || (intakeOnly && view === "intake") || (view === "logwork" && logMode === "day" && logDate === day)) &&
+          <DailyPlanEditor key={[data.email, day, ownPlan?.version].join("-")} day={day} plan={ownPlan} busy={busy} save={save} />}
         {data && view === "workday" && <>
           {!readOnly && !centers.length && <section className="panel">
             <h2>Thêm người hoặc đơn vị bạn định liên hệ</h2>
@@ -553,13 +558,14 @@ export default function Dashboard({ name, initialView }: { name: string; initial
             <p>Thêm tài khoản của bạn vào Nhân sự để ghi nhật ký Trưởng khối.</p>
             <button onClick={() => { changeView("people"); setPerson({ email: data.email, name, role: "head", team: "" }); }}>Thêm hồ sơ của tôi</button>
           </div>}
-          <div className="tableWrap mobileCards"><table role="table"><thead><tr><th>Nhân sự</th><th>Hoạt động trong ngày</th>{showLogActions && <th>Thao tác</th>}</tr></thead><tbody>
+          <div className="tableWrap mobileCards"><table role="table"><thead><tr><th>Nhân sự</th><th>Kế hoạch ngày</th><th>Hoạt động trong ngày</th>{showLogActions && <th>Thao tác</th>}</tr></thead><tbody>
             {logMembers.map((member) => {
               const activities = (dailyActivities.get(member.email) ?? [])
                 .sort((a, b) => (b.loggedAt ?? b.date).localeCompare(a.loggedAt ?? a.date));
               const ownLog = showLogActions && member.email === data.email;
               return <tr key={member.email}>
                 <td><b>{member.name}</b><small>{roles[member.role]}{member.team && " · " + member.team}</small></td>
+                <td data-label="Kế hoạch ngày" style={{ whiteSpace: "pre-wrap" }}>{plansOnLogDate.get(member.email) || "Chưa có kế hoạch"}</td>
                 <td data-label="Hoạt động trong ngày">{activities.length ? activities.map((entry) => {
                   const contact = entry.kind === "activity";
                   const time = entry.loggedAt && today(new Date(entry.loggedAt)) === logDate ? timeLabel.format(new Date(entry.loggedAt)) : "";
@@ -580,7 +586,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
                 })}>+ Ghi hoạt động</button>}</td>}
               </tr>;
             })}
-            {!logMembers.length && <tr><td colSpan={showLogActions ? 3 : 2} className="empty">Chưa có nhân sự trong phạm vi này.</td></tr>}
+            {!logMembers.length && <tr><td colSpan={showLogActions ? 4 : 3} className="empty">Chưa có nhân sự trong phạm vi này.</td></tr>}
           </tbody></table></div>
         </section>}
         {data && view === "overview" && <>
