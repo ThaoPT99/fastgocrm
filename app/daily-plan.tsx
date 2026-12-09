@@ -46,10 +46,10 @@ export function DailyPlanEditor({ day, plan, owner, rows, goals, history, busy, 
       const n=automatic ?? (reported.length ? reported.reduce((sum,t)=>sum+(t.actual ?? 0),0) : undefined);
       return <p key={[g.period,g.start,g.metric].join("-")}>{periods[g.period]} ({g.start} – {g.end}) · {metrics[g.metric]} · Mục tiêu {g.target}{n !== undefined && (automatic === undefined ? " · Tự báo cáo " : " · Đã ghi nhận ") + n}</p>;
     })}
-    <form className="form" onSubmit={e=>{e.preventDefault();void save({action:"daily-plan",day,content,tasks,version:plan?.version ?? 0},"Đã lưu kế hoạch hôm nay.");}}>
+    <form className="form dailyPlanForm" onSubmit={e=>{e.preventDefault();void save({action:"daily-plan",day,content,tasks,version:plan?.version ?? 0},"Đã lưu kế hoạch hôm nay.");}}>
       <label>Ghi chú kế hoạch<textarea rows={3} maxLength={4000} value={content} onChange={e=>setContent(e.target.value)} /></label>
       <label>Mẫu công việc<select value={model} onChange={e=>setModel(e.target.value)}><option value="student">Tư vấn học sinh</option><option value="partner">Phụ trách đối tác</option></select></label>
-      <div className="rowActions">{suggestions[model].map(([title,metric])=><button type="button" disabled={tasks.length>=50} key={metric} onClick={()=>append(title,metric)}>+ {title}</button>)}
+      <div className="dailyPlanSuggestions">{suggestions[model].map(([title,metric])=><button type="button" disabled={tasks.length>=50} key={metric} onClick={()=>append(title,metric)}>+ {title}</button>)}
         <button type="button" disabled={tasks.length>=50} onClick={()=>append("","other")}>+ Thêm việc dự kiến</button></div>
       {tasks.map(t=><fieldset key={t.id}><legend>Việc dự kiến</legend>
         <label>Việc cần làm<input required maxLength={180} value={t.title} onChange={e=>change(t.id,{title:e.target.value})}/></label>
