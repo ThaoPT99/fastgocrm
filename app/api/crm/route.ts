@@ -2,7 +2,10 @@ import { contactPhones, digits } from "../../contact-phone";
 import { and, asc, desc, eq, gte, lte, inArray, isNull, like, ne, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getClient, getDb } from "../../../db";
-import { dailyPlans, accessCodes, demoInstalls, kpiPlans, members, records, playbooks, supportRequests, teamDirectory } from "../../../db/schema";
+import { taskInput, metricInput } from "../../plan-metrics";
+import { currentWeek } from "../../ai-contract";
+import { addDays } from "../../plan-monitor";
+import { employeeGoals, dailyPlans, accessCodes, demoInstalls, kpiPlans, members, records, playbooks, supportRequests, teamDirectory } from "../../../db/schema";
 import { accessCodeDigest, allowAccessAttempt, getCrmIdentity, validNewPin } from "../../crm-auth";
 import { checklistItemIds, checklistOptionalIds } from "../../intake-checklist";
 import { followupChannels, isDemoEmail, needsPartner, partnerActivityKinds, statuses, today } from "../../crm";
@@ -53,7 +56,8 @@ const recordInput = z.object({
 }).refine((record) => (statuses[record.kind] as readonly string[]).includes(record.status) &&
   (record.kind !== "logwork" || record.status !== "Cần hỗ trợ" || record.partner.length > 0));
 const command = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("daily-plan"), day: z.string().date(), content: z.string().trim().min(1).max(4000), version: z.number().int().nonnegative() }),
+  z.object({ action: z.literal("employee-goal"), owner: z.string().email(), period: z.enum(["day","week","trial"]), start: z.string().date(), end: z.string().date(), metric: metricInput, target: z.number().int().min(1).max(100000), version: z.number().int().nonnegative() }),
+  z.object({ action: z.literal("daily-plan"), day: z.string().date(), content: z.string().trim().max(4000), tasks: z.array(taskInput).max(50).optional(), version: z.number().int().nonnegative() }),
   z.object({ action: z.literal("team-create"), name: z.string().trim().min(1).max(60) }),
   z.object({ action: z.literal("team-rename"), team: z.string().min(1), name: z.string().trim().min(1).max(60) }),
   z.object({ action: z.literal("team-status"), team: z.string().min(1), active: z.boolean() }),
@@ -177,7 +181,8 @@ export async function GET(request: Request) {
   const directory = ctx.admin ? await ctx.db.select().from(teamDirectory).orderBy(asc(teamDirectory.name)) : [];
   const planOwners = ctx.role === "intake" ? [ctx.email] : [...visibleEmails];
   const dayPlans = planOwners.length ? await ctx.db.select().from(dailyPlans).where(inArray(dailyPlans.owner, planOwners)) : [];
-  return json({ dayPlans, members: roster, teamDirectory: directory, records: scopedRows, role: ctx.role, admin: ctx.admin, ownerAdmin: ctx.ownerAdmin, salesMode: ctx.salesMode,
+  const goals = planOwners.length ? await ctx.db.select().from(employeeGoals).where(inArray(employeeGoals.owner, planOwners)) : [];
+  return json({ goals, dayPlans, members: roster, teamDirectory: directory, records: scopedRows, role: ctx.role, admin: ctx.admin, ownerAdmin: ctx.ownerAdmin, salesMode: ctx.salesMode,
     email: ctx.email, demoCleared, partnersLinked, followupsReady, codeEmails, intakeCenters, plans, support, supportContacts, guides: guideData });
 }
 
@@ -220,12 +225,22 @@ export async function POST(request: Request) {
 
   const ctx = await context(request);
   if (!ctx) return json({ error: "Tài khoản chưa được cấp quyền CRM." }, 403);
+  if (data.action === "employee-goal") {
+    if (ctx.role !== "head" || !ctx.visible.some(m => m.email === data.owner)) return json({error:"Chỉ Trưởng khối được giao chỉ tiêu."},403);
+    const { action, version, ...goal } = data;
+    if (goal.end < goal.start || (goal.period === "day" && goal.end !== goal.start) ||
+      (goal.period === "week" && (currentWeek(goal.start) !== goal.start || goal.end !== addDays(goal.start,6)))) return json({error:"Khoảng ngày chưa đúng với kỳ mục tiêu."},400);
+    const saved = version === 0 ? await ctx.db.insert(employeeGoals).values({...goal,version:1}).onConflictDoNothing().returning()
+      : await ctx.db.update(employeeGoals).set({end:goal.end,target:goal.target,version:version+1}).where(and(eq(employeeGoals.owner,goal.owner),eq(employeeGoals.period,goal.period),eq(employeeGoals.start,goal.start),eq(employeeGoals.metric,goal.metric),eq(employeeGoals.version,version))).returning();
+    return saved.length ? json({ok:true}) : json({error:"Chỉ tiêu đã thay đổi. Hãy tải lại trang."},409);
+  }
   if (data.action === "daily-plan") {
+    if (!data.content && !data.tasks?.length) return json({error:"Hãy nhập kế hoạch hoặc thêm việc dự kiến."},400);
     if (!ctx.actor) return json({ error: "Cần có hồ sơ nhân sự để lập kế hoạch." }, 403);
     if (data.day !== today()) return json({ error: "Bạn chỉ có thể cập nhật kế hoạch hôm nay. Hãy tải lại trang." }, 400);
     const saved = data.version === 0
-      ? await ctx.db.insert(dailyPlans).values({ owner: ctx.email, day: data.day, content: data.content, version: 1 }).onConflictDoNothing().returning()
-      : await ctx.db.update(dailyPlans).set({ content: data.content, version: data.version + 1 })
+      ? await ctx.db.insert(dailyPlans).values({ owner: ctx.email, day: data.day, content: data.content, tasks: data.tasks, version: 1 }).onConflictDoNothing().returning()
+      : await ctx.db.update(dailyPlans).set({ content: data.content, tasks: data.tasks, version: data.version + 1 })
         .where(and(eq(dailyPlans.owner, ctx.email), eq(dailyPlans.day, data.day), eq(dailyPlans.version, data.version))).returning();
     return saved.length ? json({ ok: true }) : json({ error: "Kế hoạch đã thay đổi. Hãy tải lại trang trước khi sửa." }, 409);
   }
@@ -606,6 +621,7 @@ export async function POST(request: Request) {
     } else {
       const createdId = crypto.randomUUID();
       await tx.insert(records).values({ id: createdId, ...record,
+        createdDay: today(), createdBy: ctx.email,
         loggedAt: record.kind === "logwork" ? new Date().toISOString() : null });
       if (record.kind === "partner") return json({ ok: true, createdCenterId: createdId });
     }

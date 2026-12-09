@@ -15,9 +15,15 @@ export const teamDirectory = sqliteTable("team_directory", {
   active: integer({ mode: "boolean" }).notNull().default(true),
 });
 
+export const employeeGoals = sqliteTable("employee_goals", {
+  owner: text().notNull().references(() => members.email), period: text().notNull(),
+  start: text().notNull(), end: text().notNull(), metric: text().notNull(), target: integer().notNull(), version: integer().notNull(),
+}, t => [primaryKey({ columns: [t.owner,t.period,t.start,t.metric] })]);
+
 export const dailyPlans = sqliteTable("daily_plans", {
   owner: text().notNull().references(() => members.email),
   day: text().notNull(),
+  tasks: text({ mode: "json" }).$type<import("../app/plan-metrics").PlanTask[]>(),
   content: text().notNull(),
   version: integer().notNull(),
 }, (table) => [primaryKey({ columns: [table.owner, table.day] })]);
@@ -32,6 +38,7 @@ export const kpiPlans = sqliteTable("kpi_plans", {
 }, (table) => [primaryKey({ columns: [table.owner, table.quarter] })]);
 
 export const records = sqliteTable("records", {
+  createdDay: text("created_day"), createdBy: text("created_by"),
   id: text().primaryKey(),
   kind: text().notNull(),
   title: text().notNull(),

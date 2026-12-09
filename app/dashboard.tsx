@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { GoalEditor, PlanResults } from "./daily-plan";
+import type { Goal } from "./plan-metrics";
 import { DailyPlanEditor, type DailyPlan } from "./daily-plan";
 import { contactPhones, matchesPhone } from "./contact-phone";
 import { categories, needsPartner, nextOwnerOf, nextOwners, partnerActivityKinds, roles, statuses, today, type Kind, type Role, type NextOwner } from "./crm";
@@ -29,7 +31,7 @@ import TeamDirectory, { type Team } from "./team-directory";
 
 type Member = { email: string; name: string; team: string; role: Role };
 type Entry = { id?: string; version?: number; kind: Kind; title: string; owner: string; status: string; date: string; partner: string; phone?: string | null; province?: string | null; partnerType?: PartnerType | null; partnerId?: string | null; notes: string; nextOwner?: NextOwner | null; nextParty?: string | null; followupDate?: string | null; followupAction?: string | null; loggedAt?: string | null; performedBy?: string | null; intakeChecklist?: IntakeChecklist | null };
-type Data = { dayPlans?: DailyPlan[]; members: Member[]; teamDirectory?: Team[]; records: Entry[]; plans: (KpiPlan & { owner: string })[]; support: SupportRequest[]; supportContacts: Member[]; guides: Playbook[]; admin: boolean; ownerAdmin: boolean; salesMode: boolean; role: Role; email: string; demoCleared: boolean; partnersLinked: boolean; followupsReady: boolean; codeEmails: string[]; intakeCenters?: { id: string; title: string; owner: string }[] };
+type Data = { goals?: Goal[]; dayPlans?: DailyPlan[]; members: Member[]; teamDirectory?: Team[]; records: Entry[]; plans: (KpiPlan & { owner: string })[]; support: SupportRequest[]; supportContacts: Member[]; guides: Playbook[]; admin: boolean; ownerAdmin: boolean; salesMode: boolean; role: Role; email: string; demoCleared: boolean; partnersLinked: boolean; followupsReady: boolean; codeEmails: string[]; intakeCenters?: { id: string; title: string; owner: string }[] };
 type View = "overview" | "workday" | "people" | "teams" | "kpi" | "plan" | "guide" | Kind;
 
 const icons: Record<View, string> = { workday: "✓", overview: "▦", kpi: "↗", plan: "◫", guide: "?", partner: "◇", task: "✓", activity: "↗", meeting: "◷", intake: "▤", logwork: "▧", people: "◎", teams: "▦" };
@@ -321,7 +323,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
   }
   const day = today();
   const ownPlan = data?.dayPlans?.find((plan) => plan.owner === data.email && plan.day === day);
-  const plansOnLogDate = new Map(data?.dayPlans?.filter((plan) => plan.day === logDate).map((plan) => [plan.owner, plan.content]));
+  const plansOnLogDate = new Map(data?.dayPlans?.filter((plan) => plan.day === logDate).map((plan) => [plan.owner, plan]));
   const latestContact = new Map<string, Entry>();
   for (const activity of rows) {
     if (activity.kind !== "activity" || !activity.partnerId) continue;
@@ -474,7 +476,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           open={openCenter} goPartners={() => changeView("partner")} analyze={analyzePlan} />}
         {data && view === "kpi" && viewRole && viewRole !== "intake" && <KpiPolicy role={viewRole} />}
         {data && !readOnly && (intakeOnly || people.has(data.email)) && (view === "workday" || (intakeOnly && view === "intake") || (view === "logwork" && logMode === "day" && logDate === day)) &&
-          <DailyPlanEditor key={[data.email, day, ownPlan?.version].join("-")} day={day} plan={ownPlan} busy={busy} save={save} />}
+          <DailyPlanEditor key={[data.email, day, ownPlan?.version].join("-")} day={day} plan={ownPlan} owner={data.email} rows={rows} goals={data.goals ?? []} history={data.dayPlans ?? []} busy={busy} save={save} />}
         {data && view === "workday" && <>
           {!readOnly && !centers.length && <section className="panel">
             <h2>Thêm người hoặc đơn vị bạn định liên hệ</h2>
@@ -537,6 +539,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
         {data && view === "logwork" && logMode === "week" && <WeeklyWorkPanel key={viewRole + previewScope}
           day={day} members={visible} records={rows} team={logTeam} setTeam={setLogTeam} readOnly={readOnly}
           canReviewTeam={viewRole === "head" || viewRole === "lead"} ask={askAssistant} openCenter={(id) => openCenter(id)} />}
+        {data && view === "logwork" && logMode === "day" && viewRole === "head" && !readOnly && <GoalEditor day={day} members={logMembers} goals={data.goals ?? []} save={save} busy={busy} />}
         {data && view === "logwork" && logMode === "day" && <section className="panel">
           <div className="sectionHead">
             <div><h2>Hoạt động theo ngày</h2><p>Kết quả trao đổi được ghi vào nhật ký của người thực hiện theo đúng ngày đã làm. Mỗi người có thể ghi thêm hoạt động nội bộ.</p></div>
@@ -565,7 +568,7 @@ export default function Dashboard({ name, initialView }: { name: string; initial
               const ownLog = showLogActions && member.email === data.email;
               return <tr key={member.email}>
                 <td><b>{member.name}</b><small>{roles[member.role]}{member.team && " · " + member.team}</small></td>
-                <td data-label="Kế hoạch ngày" style={{ whiteSpace: "pre-wrap" }}>{plansOnLogDate.get(member.email) || "Chưa có kế hoạch"}</td>
+                <td data-label="Kế hoạch ngày" style={{ whiteSpace: "pre-wrap" }}>{<PlanResults plan={plansOnLogDate.get(member.email)} rows={rows} />}</td>
                 <td data-label="Hoạt động trong ngày">{activities.length ? activities.map((entry) => {
                   const contact = entry.kind === "activity";
                   const time = entry.loggedAt && today(new Date(entry.loggedAt)) === logDate ? timeLabel.format(new Date(entry.loggedAt)) : "";
