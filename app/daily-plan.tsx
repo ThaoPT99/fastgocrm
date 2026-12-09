@@ -32,7 +32,6 @@ export function DailyPlanEditor({ day, plan, owner, rows, goals, history, busy, 
   const [content,setContent] = useState(plan?.content ?? "");
   const [tasks,setTasks] = useState<PlanTask[]>(plan?.tasks ?? []);
   const [model,setModel] = useState("student");
-  const choices = rows.filter(r=>r.kind === "partner" || r.kind === "intake");
   const active = goals.filter(g=>g.owner === owner && g.start <= day && g.end >= day);
   function append(title: string, metric: Metric) {
     setTasks(previous=>[...previous,{id:crypto.randomUUID(),title,metric,target:1}]);
@@ -53,9 +52,7 @@ export function DailyPlanEditor({ day, plan, owner, rows, goals, history, busy, 
         <button type="button" disabled={tasks.length>=50} onClick={()=>append("","other")}>+ Thêm việc dự kiến</button></div>
       {tasks.map(t=><fieldset key={t.id}><legend>Việc dự kiến</legend>
         <label>Việc cần làm<input required maxLength={180} value={t.title} onChange={e=>change(t.id,{title:e.target.value})}/></label>
-        <label>Chỉ số<select value={t.metric} onChange={e=>change(t.id,{metric:e.target.value as Metric,actual:undefined})}><MetricOptions/></select></label>
         <label>Số lượng dự kiến<input type="number" min={1} max={100000} required value={t.target || ""} onChange={e=>change(t.id,{target:Number(e.target.value)})}/></label>
-        <label>Khách hàng, đối tác hoặc hồ sơ<select value={t.link ?? ""} onChange={e=>change(t.id,{link:e.target.value || undefined})}><option value="">Tất cả trong phạm vi công việc</option>{choices.map(r=><option key={r.id} value={r.id}>{r.title}</option>)}</select></label>
         {(t.metric==="other" || t.metric==="contracts") && <label>Kết quả tự báo cáo<input type="number" min={0} max={100000} value={t.actual ?? ""} onChange={e=>change(t.id,{actual:e.target.value==="" ? undefined : Number(e.target.value)})}/></label>}
         <button type="button" onClick={()=>setTasks(tasks.filter(x=>x.id!==t.id))}>Bỏ việc này</button>
       </fieldset>)}
