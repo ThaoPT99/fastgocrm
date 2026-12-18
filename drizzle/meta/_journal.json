@@ -141,6 +141,13 @@
       "when": 1796778001000,
       "tag": "0019_employee_planning",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1796778002000,
+      "tag": "0020_transfer_partner",
+      "breakpoints": true
     }
   ]
 }

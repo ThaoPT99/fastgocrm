@@ -607,11 +607,6 @@ export async function POST(request: Request) {
     }
     if (id) {
       if (!version) return json({ error: "Thiếu phiên bản bản ghi." }, 400);
-      if (record.kind === "partner") {
-        const linked = await tx.select({ id: records.id }).from(records)
-          .where(and(eq(records.partnerId, id), inArray(records.owner, permitted), ne(records.owner, record.owner))).get();
-        if (linked) return json({ error: "Trung tâm đang có bản ghi liên kết với người phụ trách hiện tại." }, 409);
-      }
       const updated = await tx.update(records).set({ ...record, version: version + 1 })
         .where(and(eq(records.id, id), eq(records.version, version), eq(records.kind, record.kind),
           inArray(records.owner, permitted), or(ne(records.kind, "activity"), isNull(records.loggedAt)),
