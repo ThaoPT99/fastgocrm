@@ -78,6 +78,50 @@ function followupGroup(date: Entry["followupDate"], day: string): Exclude<Follow
   return date < day ? "late" : date === day ? "today" : "upcoming";
 }
 
+function BulkTransfer({ members, centers, busy, save }: {
+  members: Member[]; centers: Entry[]; busy: boolean;
+  save: (payload: object, notice: string) => Promise<boolean>;
+}) {
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const source = members.find(member => member.email === from);
+  const recipient = members.find(member => member.email === to && member.email !== from && member.role !== "intake");
+  const expected = centers.filter(center => center.owner === from).map(center => center.id);
+  const label = (member: Member) => [member.name, member.team, member.email].filter(Boolean).join(" · ");
+
+  async function transfer() {
+    if (busy || !source || !recipient || !expected.length) return;
+    const confirmation = "Chuyển toàn bộ " + expected.length + " khách hàng / đối tác từ " + label(source)
+      + " sang " + label(recipient) + " cùng lịch hẹn, hồ sơ, công việc và lịch sử liên kết?";
+    if (!window.confirm(confirmation)) return;
+    if (await save({ action: "transfer-all", from, to, expected },
+      "Đã bàn giao " + expected.length + " khách hàng / đối tác cho " + recipient.name + ".")) {
+      setFrom("");
+      setTo("");
+    }
+  }
+
+  return <section className="panel">
+    <h2>Bàn giao toàn bộ khách hàng & đối tác</h2>
+    <div className="form">
+      <label>Người bàn giao<select value={from} disabled={busy} onChange={event => {
+        setFrom(event.target.value);
+        setTo("");
+      }}>
+        <option value="">Chọn người bàn giao</option>
+        {members.map(m => <option key={m.email} value={m.email}>{label(m)}</option>)}
+      </select></label>
+      <label>Người tiếp nhận<select value={to} disabled={busy || !source} onChange={event => setTo(event.target.value)}>
+        <option value="">Chọn người tiếp nhận</option>
+        {members.filter(m => m.email !== from && m.role !== "intake").map(m =>
+          <option key={m.email} value={m.email}>{label(m)}</option>)}
+      </select></label>
+      <div className="actions"><button type="button" className="primary" disabled={busy || !recipient || !expected.length}
+        onClick={transfer}>Bàn giao toàn bộ{source && " (" + expected.length + ")"}</button></div>
+    </div>
+  </section>;
+}
+
 export default function Dashboard({ name, initialView }: { name: string; initialView: "overview" | "intake" | "workday" }) {
   const [data, setData] = useState<Data>();
   const [selectedView, setView] = useState<View>(initialView);
@@ -605,6 +649,8 @@ export default function Dashboard({ name, initialView }: { name: string; initial
           </tbody></table></div></section>
           <section className="panel"><div className="sectionHead"><h2>Follow-up quá hạn</h2></div>{lateCenters.length ? <ul className="alerts">{lateCenters.map((center) => <li key={center.id}><button className="textButton" onClick={() => openCenter(center.id)}>{center.title}</button> · {center.followupAction} <span className="pill danger">{center.followupDate}</span></li>)}</ul> : <p className="empty">Không có trung tâm trễ hẹn follow-up.</p>}</section>
         </>}
+        {data && view === "people" && canSetCodes &&
+          <BulkTransfer members={visible} centers={centers} busy={busy} save={save} />}
         {data && view === "people" && <section className="panel">
           <div className="sectionHead"><div><h2>{visible.length} nhân sự</h2>{canSetCodes && <p>Đặt mã riêng gồm 8 chữ số. Khi đổi mã, các phiên đăng nhập bằng mã cũ sẽ kết thúc.</p>}</div>{managing && <button className="primary" onClick={() => { closePinForm(); setPerson(emptyMember); }}>+ Thêm nhân sự</button>}</div>
           {canSetCodes && pinTarget && <form className="form" onSubmit={(event) => {

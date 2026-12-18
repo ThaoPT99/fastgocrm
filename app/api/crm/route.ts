@@ -56,6 +56,10 @@ const recordInput = z.object({
 }).refine((record) => (statuses[record.kind] as readonly string[]).includes(record.status) &&
   (record.kind !== "logwork" || record.status !== "Cần hỗ trợ" || record.partner.length > 0));
 const command = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("transfer-all"), from: z.string().email(), to: z.string().email(),
+    expected: z.array(z.string()).min(1),
+  }),
   z.object({ action: z.literal("employee-goal"), owner: z.string().email(), period: z.enum(["day","week","trial"]), start: z.string().date(), end: z.string().date(), metric: metricInput, target: z.number().int().min(1).max(100000), version: z.number().int().nonnegative() }),
   z.object({ action: z.literal("daily-plan"), day: z.string().date(), content: z.string().trim().max(4000), tasks: z.array(taskInput).max(50).optional(), version: z.number().int().nonnegative() }),
   z.object({ action: z.literal("team-create"), name: z.string().trim().min(1).max(60) }),
@@ -225,6 +229,26 @@ export async function POST(request: Request) {
 
   const ctx = await context(request);
   if (!ctx) return json({ error: "Tài khoản chưa được cấp quyền CRM." }, 403);
+  if (data.action === "transfer-all") {
+    if (ctx.role !== "head") return json({ error: "Chỉ Trưởng khối được bàn giao toàn bộ." }, 403);
+    if (data.from === data.to) return json({ error: "Hãy chọn người nhận khác người bàn giao." }, 400);
+    return ctx.db.transaction(async tx => {
+      const recipient = await tx.select({ email: members.email }).from(members)
+        .where(and(eq(members.email, data.to), ne(members.role, "intake"))).get();
+      if (!recipient || !ctx.visible.some(m => m.email === data.from)) {
+        return json({ error: "Vui lòng kiểm tra lại nhân sự bàn giao và tiếp nhận." }, 400);
+      }
+      const scope = and(eq(records.kind, "partner"), eq(records.owner, data.from));
+      const current = await tx.select({ id: records.id }).from(records).where(scope);
+      const expected = new Set(data.expected);
+      if (current.length !== data.expected.length || current.some(row => !expected.has(row.id))) {
+        return json({ error: "Danh sách khách hàng đã thay đổi. Tải lại trang và kiểm tra trước khi bàn giao." }, 409);
+      }
+      // The partner transfer trigger moves linked records in the same transaction.
+      await tx.update(records).set({ owner: data.to, version: sql`${records.version} + 1` }).where(scope);
+      return json({ ok: true });
+    });
+  }
   if (data.action === "employee-goal") {
     if (ctx.role !== "head" || !ctx.visible.some(m => m.email === data.owner)) return json({error:"Chỉ Trưởng khối được giao chỉ tiêu."},403);
     const { action, version, ...goal } = data;
