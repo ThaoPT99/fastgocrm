@@ -620,12 +620,17 @@ export async function POST(request: Request) {
   }
   return ctx.db.transaction(async (tx) => {
     if (record.kind === "partner") {
-      const contacts = await tx.select({ id: records.id, phone: records.phone, partner: records.partner,
+      const contacts = await tx.select({ id: records.id, owner: records.owner, phone: records.phone, partner: records.partner,
         title: records.title, notes: records.notes }).from(records).where(eq(records.kind, "partner"));
       const previous = id ? contacts.find((contact) => contact.id === id) : undefined;
       const existing = new Set(previous ? contactPhones(previous).map(digits) : []);
       const added = new Set(contactPhones(record).map(digits).filter((number) => number && !existing.has(number)));
-      if (added.size && contacts.some((contact) => contact.id !== id && contactPhones(contact).some((phone) => added.has(digits(phone))))) {
+      const headOwners = new Set(ctx.roster.filter(member => member.role === "head").map(member => member.email));
+      const memberRecord = !headOwners.has(record.owner);
+      if (added.size && contacts.some(contact => {
+        if (contact.id === id || (memberRecord && headOwners.has(contact.owner))) return false;
+        return contactPhones(contact).some(phone => added.has(digits(phone)));
+      })) {
         return json({ error: "Số điện thoại đã có trong một hồ sơ khách hàng / đối tác. Hãy kiểm tra lại trước khi lưu." }, 409);
       }
     }
